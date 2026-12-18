@@ -1,4 +1,5 @@
-﻿import { NextRequest, NextResponse } from 'next/server';
+import { clerkMiddleware } from '@clerk/nextjs/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 export function generateCspNonce(): string {
   const bytes = new Uint8Array(16);
@@ -70,7 +71,7 @@ export function buildContentSecurityPolicy(nonce: string): string {
     .join('; ');
 }
 
-export function middleware(request: NextRequest): NextResponse {
+function withSecurityHeaders(request: NextRequest): NextResponse {
   const nonce = generateCspNonce();
   const cspHeader = buildContentSecurityPolicy(nonce);
 
@@ -79,21 +80,26 @@ export function middleware(request: NextRequest): NextResponse {
   requestHeaders.set('Content-Security-Policy', cspHeader);
 
   const response = NextResponse.next({
-    request: {
-      headers: requestHeaders,
-    },
+    request: { headers: requestHeaders },
   });
 
   response.headers.set('x-nonce', nonce);
   response.headers.set('Content-Security-Policy', cspHeader);
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-
   return response;
 }
+
+// Next.js 16 uses proxy.ts. Wrapping the existing security-header handling in
+// Clerk's middleware ensures auth() receives the request authentication state.
+export default clerkMiddleware((_auth, request) =>
+  withSecurityHeaders(request),
+);
 
 export const config = {
   matcher: [
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/(api|trpc)(.*)',
+    '/__clerk/(.*)',
   ],
 };

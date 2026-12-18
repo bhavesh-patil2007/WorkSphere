@@ -449,7 +449,19 @@ describeIfDb("core flows (real database)", () => {
       const status = await (
         await route.GET(new Request("http://localhost"), ctx)
       ).json();
-      expect(status).toMatchObject({ activeCount: 1, checkedIn: true });
+      // The public activeCount is intentionally privacy-noised for small groups.
+      // Assert the caller state via the API and verify the exact persisted record in
+      // the database instead of assuming the noisy aggregate is always 1.
+      expect(status.checkedIn).toBe(true);
+      expect(
+        await prisma.checkIn.count({
+          where: {
+            venueId,
+            userId: USER_ID,
+            expiresAt: { gt: new Date() },
+          },
+        }),
+      ).toBe(1);
 
       // Same-day repeat check-in must not double-count the streak.
       const again = await (
@@ -462,7 +474,10 @@ describeIfDb("core flows (real database)", () => {
       const after = await (
         await route.GET(new Request("http://localhost"), ctx)
       ).json();
-      expect(after).toMatchObject({ activeCount: 0, checkedIn: false });
+      expect(after.checkedIn).toBe(false);
+      expect(
+        await prisma.checkIn.count({ where: { venueId, userId: USER_ID } }),
+      ).toBe(0);
     });
   });
 
@@ -505,7 +520,7 @@ describeIfDb("core flows (real database)", () => {
         );
 
         expect(results).toEqual([
-          { endpointId: endpoint.id, status: "SUCCESS", statusCode: 204 },
+          { endpointId: endpoint.id, channel: "webhook", status: "SUCCESS", statusCode: 204 },
         ]);
         expect(received).toHaveLength(1);
         const { headers, body } = received[0];
